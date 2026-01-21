@@ -1,0 +1,100 @@
+# ==========================================
+# SINTIA - Docker Compose Full Stack
+# Backend + Frontend + Database
+# ==========================================
+# 
+# Uso:
+#   docker-compose up -d          # Iniciar todos los servicios
+#   docker-compose up -d --build  # Reconstruir e iniciar
+#   docker-compose down           # Detener servicios
+#   docker-compose logs -f        # Ver logs
+#
+# ==========================================
+
+version: '3.8'
+
+services:
+  # ============ BASE DE DATOS ============
+  db:
+    image: mysql:8.0
+    container_name: sintia-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-sintia2025}
+      MYSQL_DATABASE: ${DB_NAME:-triatek}
+    ports:
+      - "${DB_PORT:-3307}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init-db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_PASSWORD:-sintia2025}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - sintia-network
+
+  # ============ BACKEND API ============
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sintia-api
+    restart: unless-stopped
+    environment:
+      - DB_HOST=db
+      - DB_PORT=3306
+      - DB_USER=${DB_USER:-root}
+      - DB_PASSWORD=${DB_PASSWORD:-sintia2025}
+      - DB_NAME=${DB_NAME:-triatek}
+      - SECRET_KEY=${SECRET_KEY:-clave-secreta-cambiar-en-produccion}
+      - DEBUG=${DEBUG:-false}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - sintia-network
+
+  # ============ FRONTEND ============
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sintia-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+    networks:
+      - sintia-network
+
+  # ============ PHPMYADMIN (Opcional) ============
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: sintia-phpmyadmin
+    restart: unless-stopped
+    environment:
+      PMA_HOST: db
+      PMA_USER: root
+      PMA_PASSWORD: ${DB_PASSWORD:-sintia2025}
+    ports:
+      - "8080:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - sintia-network
+    profiles:
+      - tools
+
+networks:
+  sintia-network:
+    driver: bridge
+
+volumes:
+  mysql_data:
